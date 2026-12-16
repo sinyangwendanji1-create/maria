@@ -77,18 +77,17 @@ const state = {
 };
 
 const els = {};
-
 function escapeHtml(value) {
   return String(value ?? "")
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """)
-    .replace(/'/g, "'");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function escapeAttr(value) {
-  return escapeHtml(value).replace(/`/g, "`");
+  return escapeHtml(value).replace(/`/g, "\\`");
 }
 
 function normalizeRole(rawRole) {
