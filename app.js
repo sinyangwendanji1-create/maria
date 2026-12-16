@@ -80,12 +80,13 @@ const els = {};
 
 function escapeHtml(value) {
   return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """)
+    .replace(/'/g, "'");
 }
+
 function escapeAttr(value) {
   return escapeHtml(value).replace(/`/g, "`");
 }
@@ -99,6 +100,14 @@ function isAdminUser() {
   return normalizeRole(state.role) === "admin";
 }
 
+function isPharmacistUser() {
+  return normalizeRole(state.role) === "pharmacist";
+}
+
+function canManageStock() {
+  return isAdminUser() || isPharmacistUser();
+}
+
 function cacheElements() {
   const ids = [
     "loginGate", "portalLoginForm", "loginEmailInput", "loginPasswordInput",
@@ -107,12 +116,15 @@ function cacheElements() {
     "switchToAdminBtn", "switchToClinicalBtn", "logoutBtn",
     "clinicalSidebarControls", "newConsultationBtn", "geminiKeyInput",
     "patientNameInput", "patientAgeInput", "patientSexInput", "patientVitalsInput",
-    "archivedCountLabel", "exportJsonBtn", "archiveList", "clinicalView",
-    "menuToggleBtn", "transcribeModeBtn", "soapModeState", "archiveBtn",
-    "chatFeed", "recordingBar", "recordingStatusText", "stopVoiceBtn",
-    "composerForm", "voiceBtn", "promptInput", "sendBtn", "adminView",
-    "adminMenuToggleBtn", "refreshAdminDataBtn", "stockForm", "stockEditId",
-    "stockMedName", "stockQty", "stockReorder", "stockUnit", "saveStockBtn",
+    "sidebarArchiveCard", "archivedCountLabel", "exportJsonBtn", "archiveList",
+    "clinicalView", "menuToggleBtn", "transcribeModeBtn", "soapModeState",
+    "archiveBtn", "chatFeed", "recordingBar", "recordingStatusText",
+    "stopVoiceBtn", "composerForm", "voiceBtn", "promptInput", "sendBtn",
+    "adminView", "adminMenuToggleBtn", "refreshAdminDataBtn",
+    "adminStockSection", "adminArchiveSection",
+    "dispensaryView", "dispensaryMenuToggleBtn", "refreshDispensaryDataBtn",
+    "dispensaryStockHost", "stockForm", "stockEditId", "stockMedName",
+    "stockQty", "stockReorder", "stockUnit", "saveStockBtn",
     "cancelStockEditBtn", "stockTableBody", "adminArchiveViewer"
   ];
   ids.forEach((id) => {
@@ -207,6 +219,7 @@ async function processSingleQueuedItem(item) {
   if (!state.supabase) return false;
 
   if (item.type === "upsert_stock") {
+    if (!canManageStock()) return true;
     const payload = { ...item.payload };
     delete payload.id;
     const { error } = await state.supabase
@@ -217,6 +230,7 @@ async function processSingleQueuedItem(item) {
   }
 
   if (item.type === "delete_stock") {
+    if (!canManageStock()) return true;
     const { error } = await state.supabase
       .from("pharmacy_stock")
       .delete()
@@ -226,6 +240,7 @@ async function processSingleQueuedItem(item) {
   }
 
   if (item.type === "archive_consultation") {
+    if (isPharmacistUser()) return true;
     const { error } = await state.supabase
       .from("consultations")
       .insert([item.payload]);
@@ -264,6 +279,20 @@ async function flushSyncQueue() {
   await syncRemoteData();
 }
 
+function syncStockSectionPlacement(isPharmacist) {
+  const section = els.adminStockSection || document.getElementById("adminStockSection");
+  const adminPanel = els.adminView?.querySelector(".workspace-panel");
+  if (!section) return;
+
+  if (isPharmacist && els.dispensaryStockHost) {
+    if (section.parentElement !== els.dispensaryStockHost) {
+      els.dispensaryStockHost.appendChild(section);
+    }
+  } else if (adminPanel && section.parentElement !== adminPanel) {
+    adminPanel.prepend(section);
+  }
+}
+
 function applyRoleAndView() {
   if (!state.session) {
     els.appShell?.classList.add("hidden");
@@ -276,14 +305,18 @@ function applyRoleAndView() {
 
   const displayName = state.profile?.full_name || state.profile?.email || state.session.user.email || "User";
   const normalizedRole = normalizeRole(state.role);
+  const isAdmin = normalizedRole === "admin";
+  const isPharmacist = normalizedRole === "pharmacist";
+
   if (els.activeUserLabel) {
     els.activeUserLabel.textContent = `${displayName} (${normalizedRole})`;
   }
 
-  const isAdmin = normalizedRole === "admin";
   els.switchToAdminBtn?.classList.toggle("hidden", !isAdmin);
   els.switchToClinicalBtn?.classList.toggle("hidden", !isAdmin);
 
+  // Archives are restricted strictly to Admin
+  els.sidebarArchiveCard?.classList.toggle("hidden", !isAdmin);
   els.archivedCountLabel?.classList.toggle("hidden", !isAdmin);
   els.archiveList?.classList.toggle("hidden", !isAdmin);
   els.exportJsonBtn?.classList.toggle("hidden", !isAdmin);
@@ -293,6 +326,21 @@ function applyRoleAndView() {
     if (els.archiveList) els.archiveList.innerHTML = "";
     if (els.adminArchiveViewer) els.adminArchiveViewer.innerHTML = "";
   }
+
+  syncStockSectionPlacement(isPharmacist);
+
+  // Pharmacist: strictly Dispensary only (no clinical AI dashboard, no archives)
+  if (isPharmacist) {
+    state.activeView = "dispensary";
+    els.clinicalView?.classList.add("hidden");
+    els.adminView?.classList.add("hidden");
+    els.dispensaryView?.classList.remove("hidden");
+    els.clinicalSidebarControls?.classList.add("hidden");
+    if (els.roleSubtitle) els.roleSubtitle.textContent = "Pharmacist Dispensary";
+    return;
+  }
+
+  els.dispensaryView?.classList.add("hidden");
 
   if (state.activeView === "admin" && isAdmin) {
     els.clinicalView?.classList.add("hidden");
@@ -352,7 +400,13 @@ async function resolveUserRole() {
     localStorage.removeItem(ARCHIVE_CACHE_KEY);
   }
 
-  state.activeView = state.role === "admin" ? "admin" : "clinical";
+  if (state.role === "admin") {
+    state.activeView = "admin";
+  } else if (state.role === "pharmacist") {
+    state.activeView = "dispensary";
+  } else {
+    state.activeView = "clinical";
+  }
 }
 
 async function fetchRemoteStock() {
@@ -436,6 +490,7 @@ function renderStockTable() {
 }
 
 window.startEditStock = function startEditStock(id) {
+  if (!canManageStock()) return;
   const found = state.pharmacyStock.find((x) => String(x.id || x.medication_name) === String(id));
   if (!found) return;
   els.stockEditId.value = found.id || "";
@@ -457,6 +512,7 @@ function resetStockForm() {
 }
 
 window.deleteStockItem = async function deleteStockItem(id) {
+  if (!canManageStock()) return;
   const target = state.pharmacyStock.find((x) => String(x.id || x.medication_name) === String(id));
   state.pharmacyStock = state.pharmacyStock.filter((x) => String(x.id || x.medication_name) !== String(id));
   saveLocalData();
@@ -474,6 +530,8 @@ window.deleteStockItem = async function deleteStockItem(id) {
 
 async function handleStockSubmit(e) {
   e.preventDefault();
+  if (!canManageStock()) return;
+
   const medName = els.stockMedName.value.trim();
   const quantity = Number(els.stockQty.value);
   const reorderLevel = Number(els.stockReorder.value || 10);
@@ -673,6 +731,8 @@ window.openAdminConsultationModal = function openAdminConsultationModal(index) {
 };
 
 async function archiveCurrentSession() {
+  if (isPharmacistUser()) return;
+
   const record = {
     patient_name: els.patientNameInput?.value.trim() || "Walk-in Patient",
     patient_age: els.patientAgeInput?.value.trim() || "",
@@ -738,7 +798,7 @@ function isStockQuery(text) {
 function buildStockReply(queryText) {
   const lower = String(queryText || "").toLowerCase();
   if (!state.pharmacyStock.length) {
-    return "No pharmacy stock records are loaded right now. Sign in as Admin to add stock items.";
+    return "No pharmacy stock records are loaded right now. Sign in as Pharmacist or Admin to add stock items.";
   }
 
   const stopWords = new Set([
@@ -941,6 +1001,7 @@ function buildGuidelineDecisionSupport(prompt, patientSummary, matchedGuidelines
 }
 
 async function generateAssistantReply(prompt, options = {}) {
+  if (isPharmacistUser()) return "";
   const fromVoiceStop = Boolean(options.fromVoiceStop);
 
   if (!fromVoiceStop && isStockQuery(prompt)) {
@@ -1042,6 +1103,13 @@ function setupMobileSidebarControls() {
     });
   }
 
+  if (els.dispensaryMenuToggleBtn) {
+    els.dispensaryMenuToggleBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleMobileSidebar();
+    });
+  }
+
   if (els.sidebar) {
     if (!document.getElementById("closeSidebarMobileBtn")) {
       const closeBtn = document.createElement("button");
@@ -1108,7 +1176,7 @@ function setupVoiceRecognition() {
     const combined = `${state.voiceFinalTranscript} ${state.voiceInterimTranscript}`.trim();
     state.voiceFinalTranscript = "";
     state.voiceInterimTranscript = "";
-    if (!state.voiceManualStop && combined) {
+    if (!state.voiceManualStop && combined && !isPharmacistUser()) {
       appendMessage("user", combined);
       const reply = await generateAssistantReply(combined, { fromVoiceStop: true });
       appendMessage("ai", reply);
@@ -1122,6 +1190,7 @@ function setupVoiceRecognition() {
   };
 
   els.voiceBtn.addEventListener("click", () => {
+    if (isPharmacistUser()) return;
     if (state.isListening) {
       state.voiceManualStop = false;
       recognition.stop();
@@ -1172,6 +1241,7 @@ function bindEvents() {
     await resolveUserRole();
     loadLocalData();
     applyRoleAndView();
+    renderStockTable();
     await syncRemoteData();
   });
 
@@ -1197,12 +1267,14 @@ function bindEvents() {
   });
 
   els.switchToClinicalBtn?.addEventListener("click", () => {
+    if (isPharmacistUser()) return;
     state.activeView = "clinical";
     applyRoleAndView();
     renderArchiveSidebar();
   });
 
   els.newConsultationBtn?.addEventListener("click", () => {
+    if (isPharmacistUser()) return;
     state.messages = [];
     if (els.patientNameInput) els.patientNameInput.value = "";
     if (els.patientAgeInput) els.patientAgeInput.value = "";
@@ -1236,6 +1308,7 @@ function bindEvents() {
 
   els.composerForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (isPharmacistUser()) return;
     const text = els.promptInput?.value.trim() || "";
     if (!text) return;
     if (els.promptInput) els.promptInput.value = "";
@@ -1246,7 +1319,13 @@ function bindEvents() {
 
   els.stockForm?.addEventListener("submit", handleStockSubmit);
   els.cancelStockEditBtn?.addEventListener("click", resetStockForm);
+
   els.refreshAdminDataBtn?.addEventListener("click", async () => {
+    await flushSyncQueue();
+    await syncRemoteData();
+  });
+
+  els.refreshDispensaryDataBtn?.addEventListener("click", async () => {
     await flushSyncQueue();
     await syncRemoteData();
   });
@@ -1284,6 +1363,7 @@ async function initApp() {
 
   if (state.session && navigator.onLine) {
     await flushSyncQueue();
+    await syncRemoteData();
   }
 }
 

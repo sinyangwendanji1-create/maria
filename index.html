@@ -19,7 +19,7 @@
         </div>
       </div>
       <p class="auth-copy">
-        Sign in with your account to open the <strong>Admin Dashboard</strong> or the <strong>MARIA Clinical & Pharmacy Dashboard</strong>.
+        Sign in with your account to open the <strong>Admin Dashboard</strong>, <strong>Pharmacist Dispensary</strong>, or <strong>MARIA Clinical Dashboard</strong>.
       </p>
       <form id="portalLoginForm" class="auth-form">
         <label class="field-label" for="loginEmailInput">Email Address</label>
@@ -97,7 +97,7 @@
           <input type="text" id="patientVitalsInput" class="text-input" placeholder="Vitals (e.g., Temp 38.8C, BP 120/80)" />
         </div>
 
-        <div class="panel-card mt-6">
+        <div class="panel-card mt-6" id="sidebarArchiveCard">
           <div class="panel-header-row">
             <span class="panel-label" id="archivedCountLabel">Archived Sessions (0)</span>
             <button type="button" class="link-btn" id="exportJsonBtn">Export JSON</button>
@@ -113,7 +113,7 @@
           <button type="button" class="icon-btn mobile-only" id="menuToggleBtn" aria-label="Toggle Menu">☰</button>
           <div>
             <h1 class="page-title">MARIA</h1>
-            <p class="page-subtitle">Medical Audio Recognition, Interaction, and Archiving • Doctors, Clinicians & Pharmacists</p>
+            <p class="page-subtitle">Medical Audio Recognition, Interaction, and Archiving • Doctors & Clinicians</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -175,7 +175,7 @@
       </header>
 
       <div class="workspace-panel">
-        <section class="section-card">
+        <section class="section-card" id="adminStockSection">
           <h2>Pharmacy Stock Management</h2>
           <form id="stockForm" class="stock-form">
             <input type="hidden" id="stockEditId" />
@@ -203,11 +203,28 @@
           </div>
         </section>
 
-        <section class="section-card">
+        <section class="section-card" id="adminArchiveSection">
           <h2>Archived Consultations</h2>
           <div class="archive-viewer" id="adminArchiveViewer"></div>
         </section>
       </div>
+    </main>
+
+    <main class="main-pane hidden" id="dispensaryView">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-only" id="dispensaryMenuToggleBtn" aria-label="Toggle Menu">☰</button>
+          <div>
+            <h1 class="page-title">MARIA Dispensary</h1>
+            <p class="page-subtitle">Pharmacy Stock Management</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="pill-btn" id="refreshDispensaryDataBtn">Refresh Stock</button>
+        </div>
+      </header>
+
+      <div class="workspace-panel" id="dispensaryStockHost"></div>
     </main>
   </div>
 
